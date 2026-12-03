@@ -2,7 +2,8 @@ name: Backend Alert Scheduler
 
 on:
   schedule:
-    - cron: '23 06 * * *' 
+    - cron: '23 06 * * *'
+  workflow_dispatch:
 
 jobs:
   run-alert:
