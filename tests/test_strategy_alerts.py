@@ -14,7 +14,8 @@ for path in (BACKEND_DIR, SCHEDULER_DIR):
         sys.path.insert(0, str(path))
 
 from strategy import SupertrendStrategy  # noqa: E402
-from run_strategy_alerts import collect_latest_events  # noqa: E402
+from run_strategy_alerts import build_strategy, collect_latest_events  # noqa: E402
+from universe_screener import screen_universe_records  # noqa: E402
 
 
 class LastBarEntryStrategy(SupertrendStrategy):
@@ -74,6 +75,127 @@ class StrategyAlertTests(unittest.TestCase):
 
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["title"], "TEST LONG entry signal")
+
+    def test_strategy14_wave_filter_breakeven_trigger_and_exit(self):
+        # Build synthetic price path:
+        # 1) Cross above EMA at 100 -> rises +35% to 135 (unlocks +30% wave)
+        # 2) Enters long on bar with SL=125 (risk=10, TP=155, BE trigger @ +1.25R = 147.5)
+        # 3) Next bar hits High=148.0 -> arms Breakeven on that bar (emits breakeven_trigger)
+        # 4) Following bar drops to Low=134.0 -> stops out at BE (135.0) with 0% loss
+        dates = pd.date_range("2026-01-01", periods=10, freq="D")
+
+        class ControlledStrat14(SupertrendStrategy):
+            def calculate_indicators(self, df):
+                df = super().calculate_indicators(df)
+                df["ema200"] = 99.0
+                df["supertrend"] = 105.0
+                df["direction"] = 1
+                df["adx"] = 28.0
+                return df
+
+        data = pd.DataFrame({
+            "Date": dates,
+            "Open":  [95.0, 100.0, 110.0, 125.0, 135.0, 136.0, 137.0, 140.0, 146.0, 142.0],
+            "High":  [96.0, 101.0, 112.0, 128.0, 136.0, 138.0, 139.0, 142.0, 148.0, 143.0],
+            "Low":   [94.0,  99.0, 125.0, 125.0, 130.0, 133.0, 134.0, 138.0, 143.0, 134.0],
+            "Close": [95.0, 100.0, 110.0, 126.0, 135.0, 136.0, 137.0, 140.0, 147.0, 136.0],
+            "Volume": [1000] * len(dates),
+        })
+
+        strat = ControlledStrat14(
+            atr_length=2,
+            factor=3.0,
+            ema_length=2,
+            swing_lookback=2,
+            tp_multiplier=2.0,
+            max_trades=2,
+            exit_mode="tp",
+            entry_mode="adx_anytime",
+            adx_threshold=20.0,
+            long_only=True,
+            min_wave_gain_pct=30.0,
+            skip_wave_gain_days=20,
+            breakeven_r=1.25,
+        )
+
+        # Check through bar 8 (index 8, where High=148 arms BE @ +1.25R)
+        res_be, trades_be = strat.backtest(data.iloc[:9].copy())
+        self.assertEqual(len(trades_be), 1)
+        self.assertTrue(trades_be[0].get("be_armed"))
+        self.assertEqual(pd.to_datetime(trades_be[0]["be_triggered_date"]), dates[8])
+
+        events_be = collect_latest_events(
+            "NVDA",
+            {
+                "mode": "ema_cross_30pct_adx_tp_be",
+                "atr_length": 10,
+                "factor": 3.0,
+                "ema_length": 200,
+                "swing_lookback": 20,
+                "tp_multiplier": 2.0,
+                "max_trades": 2,
+                "adx_threshold": 20.0,
+                "min_wave_gain_pct": 30.0,
+                "skip_wave_gain_days": 20,
+                "breakeven_r": 1.25,
+                "alert_on": ["entry_signal", "breakeven_trigger", "exit_signal"],
+            },
+            res_be,
+            trades_be,
+            universe_meta={
+                "scanner_name": "S&P 500 Tech & Comm Top 15% MCap (Strat #14)",
+                "sector": "Technology",
+                "market_cap_b": 3200.0,
+                "mcap_percentile": 99.8,
+            },
+        )
+        self.assertEqual(len(events_be), 1)
+        self.assertIn("BREAKEVEN trigger (+1.25R reached)", events_be[0]["title"])
+
+        # Check through bar 9 (Low=134 triggers BE stop at entry_price=135.0)
+        res_ex, trades_ex = strat.backtest(data.copy())
+        self.assertEqual(trades_ex[0]["exit_reason"], "BE")
+        self.assertAlmostEqual(trades_ex[0]["exit_price"], trades_ex[0]["entry_price"], places=2)
+
+    def test_universe_screener_top15_sector_filter(self):
+        constituents = [
+            {"symbol": f"T{i}", "sector": "Information Technology" if i % 2 == 0 else "Energy"}
+            for i in range(1, 21)
+        ]
+        constituents[-1]["sector"] = "Communication Services"
+        market_caps = {f"T{i}": float(i * 10e9) for i in range(1, 21)}
+
+        screened = screen_universe_records(
+            constituents=constituents,
+            market_caps=market_caps,
+            sectors=["Technology", "Communication Services"],
+            min_mcap_percentile=85.0,
+        )
+        syms = [row["symbol"] for row in screened]
+        # Top 15% of 20 stocks = T20 (100%ile, Comm), T19 (95%ile, Energy-excluded), T18 (90%ile, Tech), T17 (85%ile, Energy-excluded)
+        self.assertEqual(syms, ["T20", "T18"])
+        self.assertEqual(screened[0]["sector"], "Communication Services")
+        self.assertEqual(screened[1]["sector"], "Technology")
+
+    def test_build_strategy_supports_strat14_mode(self):
+        s = build_strategy({
+            "mode": "ema_cross_30pct_adx_tp_be",
+            "atr_length": 10,
+            "factor": 3.0,
+            "swing_lookback": 20,
+            "tp_multiplier": 2.0,
+            "adx_threshold": 20.0,
+            "max_trades": 2,
+            "min_wave_gain_pct": 30.0,
+            "skip_wave_gain_days": 20,
+            "breakeven_r": 1.25,
+            "long_only": True,
+        })
+        self.assertEqual(s.entry_mode, "adx_anytime")
+        self.assertEqual(s.exit_mode, "tp")
+        self.assertEqual(s.min_wave_gain_pct, 30.0)
+        self.assertEqual(s.skip_wave_gain_days, 20)
+        self.assertEqual(s.breakeven_r, 1.25)
 
 
 if __name__ == "__main__":

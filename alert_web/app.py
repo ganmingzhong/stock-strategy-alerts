@@ -36,6 +36,8 @@ VALID_MODES = {
     "adx_tp",
     "adx_uptrend",
     "adx_uptrend_tp",
+    "ema_cross_30pct_adx_tp",
+    "ema_cross_30pct_adx_tp_be",
 }
 
 app = Flask(__name__)

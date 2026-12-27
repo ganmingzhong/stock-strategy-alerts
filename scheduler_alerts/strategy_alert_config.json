@@ -11,6 +11,40 @@
       "exit_signal"
     ]
   },
+  "universe_scanners": [
+    {
+      "name": "S&P 500 Tech & Comm Top 15% MCap (Strat #14)",
+      "enabled": true,
+      "source": "supertrend_analysis_best_preset",
+      "sectors": [
+        "Technology",
+        "Communication Services"
+      ],
+      "min_mcap_percentile": 85.0,
+      "min_market_cap_b": 0.0,
+      "mode": "ema_cross_30pct_adx_tp_be",
+      "long_only": true,
+      "interval": "1d",
+      "history_days": 1825,
+      "atr_length": 10,
+      "factor": 3.0,
+      "ema_length": 200,
+      "swing_lookback": 20,
+      "tp_multiplier": 2.0,
+      "adx_threshold": 20.0,
+      "adx_trend_lookback": 3,
+      "max_trades": 2,
+      "trade_count_logic": "legacy",
+      "min_wave_gain_pct": 30.0,
+      "skip_wave_gain_days": 20,
+      "breakeven_r": 1.25,
+      "alert_on": [
+        "entry_signal",
+        "breakeven_trigger",
+        "exit_signal"
+      ]
+    }
+  ],
   "symbols": {
     "AAPL": {
       "enabled": true,

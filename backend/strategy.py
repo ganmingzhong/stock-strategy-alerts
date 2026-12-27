@@ -189,6 +189,9 @@ class SupertrendStrategy:
         adx_threshold=25,
         adx_trend_lookback=3,
         trade_count_logic='legacy',
+        min_wave_gain_pct=0.0,
+        skip_wave_gain_days=0,
+        breakeven_r=0.0,
     ):
         if atr_length <= 0 or ema_length <= 0 or swing_lookback <= 0:
             raise ValueError("ATR, EMA, and swing lookback must be positive numbers.")
@@ -222,6 +225,9 @@ class SupertrendStrategy:
             requested_trade_count_logic
             if self.entry_mode != 'cross' else 'legacy'
         )
+        self.min_wave_gain_pct = max(0.0, float(min_wave_gain_pct or 0.0))
+        self.skip_wave_gain_days = max(0, int(skip_wave_gain_days or 0))
+        self.breakeven_r = max(0.0, float(breakeven_r or 0.0))
         self.trades = []
 
     def _rma(self, series, length):
@@ -400,6 +406,8 @@ class SupertrendStrategy:
 
         close_vals = df['Close'].to_numpy(dtype=float)
         open_vals = df['Open'].to_numpy(dtype=float)
+        high_vals = df['High'].to_numpy(dtype=float)
+        low_vals = df['Low'].to_numpy(dtype=float)
         ema_vals = df['ema200'].to_numpy(dtype=float)
         supertrend_vals = df['supertrend'].to_numpy(dtype=float)
         direction = df['direction'].to_numpy(dtype=int)
@@ -412,6 +420,20 @@ class SupertrendStrategy:
         crossed_above[0] = False
         crossed_below[0] = False
         ema_breakthru = crossed_above | crossed_below
+
+        # Precompute consecutive days below EMA200 prior to each bullish EMA200 cross
+        days_below_ema200_before_cross_arr = np.zeros(len(df), dtype=int)
+        _consec_below_ema = 0
+        _last_cross_days_below = 0
+        for _j in range(len(df)):
+            if crossed_above[_j]:
+                _last_cross_days_below = _consec_below_ema
+                _consec_below_ema = 0
+            elif pd.notna(close_vals[_j]) and pd.notna(ema_vals[_j]) and close_vals[_j] <= ema_vals[_j]:
+                _consec_below_ema += 1
+            else:
+                _consec_below_ema = 0
+            days_below_ema200_before_cross_arr[_j] = _last_cross_days_below
         prev_supertrend = np.roll(supertrend_vals, 1)
         prev_supertrend[0] = supertrend_vals[0]
         supertrend_crossed_above_ema = (
@@ -468,6 +490,43 @@ class SupertrendStrategy:
             else:
                 awaiting_cross_entry = False
 
+        # Initialize post-EMA200 cross wave gain tracker (Strategy #13/#14 +30% wave rule)
+        wave_cross_price = float(close_vals[max(start_idx - 1, 0)]) if len(close_vals) > 0 else 0.0
+        wave_max_gain_pct = 0.0
+        wave_unlocked = (self.min_wave_gain_pct <= 0.0)
+        prior_bull_wave_unlocked = False
+        if self.min_wave_gain_pct > 0.0 and start_idx > 1:
+            _w_start = max(self.ema_length, 1)
+            if _w_start < start_idx and close_vals[_w_start - 1] > 0:
+                wave_cross_price = float(close_vals[_w_start - 1])
+            for _j in range(_w_start, start_idx):
+                _cj = close_vals[_j]
+                _bhj = high_vals[_j]
+                _blj = low_vals[_j]
+                _e2j = ema_vals[_j]
+                if crossed_below[_j] and pd.notna(_cj) and _cj > 0:
+                    prior_bull_wave_unlocked = wave_unlocked
+                    wave_cross_price = float(_cj)
+                    wave_max_gain_pct = 0.0
+                    wave_unlocked = False
+                elif crossed_above[_j] and pd.notna(_cj) and _cj > 0:
+                    wave_cross_price = float(_cj)
+                    wave_max_gain_pct = 0.0
+                    wave_unlocked = (
+                        self.skip_wave_gain_days > 0
+                        and prior_bull_wave_unlocked
+                        and int(days_below_ema200_before_cross_arr[_j]) <= self.skip_wave_gain_days
+                    )
+                elif wave_cross_price > 0 and pd.notna(_e2j) and pd.notna(_cj):
+                    if _cj >= _e2j:
+                        _g = ((max(float(_cj), float(_bhj)) - wave_cross_price) / wave_cross_price) * 100.0
+                    else:
+                        _g = ((wave_cross_price - min(float(_cj), float(_blj))) / wave_cross_price) * 100.0
+                    if _g > wave_max_gain_pct:
+                        wave_max_gain_pct = _g
+                    if wave_max_gain_pct >= self.min_wave_gain_pct:
+                        wave_unlocked = True
+
         for i in range(start_idx, len(df)):
             row = df.iloc[i]
             prev = df.iloc[i - 1]
@@ -478,6 +537,37 @@ class SupertrendStrategy:
                 flip_line_trade_taken = False
             if self.entry_mode == 'cross' and (just_turned_green or just_turned_red):
                 cross_line_trade_taken = False
+
+            # Update post-EMA200 cross wave gain tracker
+            c_val = close_vals[i]
+            e2_val = ema_vals[i]
+            if crossed_below[i] and pd.notna(c_val) and c_val > 0:
+                prior_bull_wave_unlocked = wave_unlocked
+                wave_cross_price = float(c_val)
+                wave_max_gain_pct = 0.0
+                wave_unlocked = (self.min_wave_gain_pct <= 0.0)
+            elif crossed_above[i] and pd.notna(c_val) and c_val > 0:
+                wave_cross_price = float(c_val)
+                wave_max_gain_pct = 0.0
+                if self.min_wave_gain_pct <= 0.0:
+                    wave_unlocked = True
+                elif (
+                    self.skip_wave_gain_days > 0
+                    and prior_bull_wave_unlocked
+                    and int(days_below_ema200_before_cross_arr[i]) <= self.skip_wave_gain_days
+                ):
+                    wave_unlocked = True
+                else:
+                    wave_unlocked = False
+            elif self.min_wave_gain_pct > 0.0 and wave_cross_price > 0 and pd.notna(e2_val):
+                if c_val >= e2_val:
+                    cur_gain = ((max(float(c_val), float(high_vals[i])) - wave_cross_price) / wave_cross_price) * 100.0
+                else:
+                    cur_gain = ((wave_cross_price - min(float(c_val), float(low_vals[i]))) / wave_cross_price) * 100.0
+                if cur_gain > wave_max_gain_pct:
+                    wave_max_gain_pct = cur_gain
+                if wave_max_gain_pct >= self.min_wave_gain_pct:
+                    wave_unlocked = True
 
             reset_breakthru = supertrend_ema_cross[i] if self.entry_mode == 'cross' else ema_breakthru[i]
             can_reset_trade_window = position == 0 and pending_entry is None
@@ -574,11 +664,17 @@ class SupertrendStrategy:
                 pending_entry = None
 
             if position == 1:
+                be_armed = bool(current_trade.get('be_armed', False)) if current_trade is not None else False
+                active_sl = (
+                    float(entry_price)
+                    if be_armed
+                    else (float(current_trade['sl']) if current_trade is not None and current_trade.get('sl') is not None else None)
+                )
                 sl_hit = (
                     self.exit_mode in {'tp', 'sl'}
                     and current_trade is not None
-                    and current_trade.get('sl') is not None
-                    and float(row['Low']) <= float(current_trade['sl'])
+                    and active_sl is not None
+                    and float(row['Low']) <= active_sl
                 )
                 tp_hit = (
                     self.exit_mode == 'tp'
@@ -587,13 +683,13 @@ class SupertrendStrategy:
                     and float(row['High']) >= float(current_trade['tp'])
                 )
                 if sl_hit:
-                    exit_price = float(current_trade['sl'])
+                    exit_price = float(active_sl)
                     pnl = (exit_price - entry_price) * qty
                     equity += pnl
                     current_trade.update({
                         'exit_date': row['Date'],
                         'exit_price': exit_price,
-                        'exit_reason': 'SL',
+                        'exit_reason': 'BE' if be_armed else 'SL',
                         'pnl': pnl,
                         'return': (pnl / trade_equity) * 100 if trade_equity else 0,
                         'asset_after': equity,
@@ -631,13 +727,32 @@ class SupertrendStrategy:
                     trades.append(current_trade)
                     df.loc[df.index[i], 'signal'] = -2
                     position = 0
+                elif (
+                    self.exit_mode == 'tp'
+                    and self.breakeven_r > 0.0
+                    and not be_armed
+                    and current_trade is not None
+                    and current_trade.get('sl') is not None
+                ):
+                    orig_risk = float(entry_price) - float(current_trade['sl'])
+                    be_trigger_px = float(entry_price) + self.breakeven_r * orig_risk
+                    if orig_risk > 0.0 and float(row['High']) >= be_trigger_px:
+                        current_trade['be_armed'] = True
+                        current_trade['be_triggered_date'] = row['Date']
+                        current_trade['be_trigger_price'] = be_trigger_px
 
             elif position == -1:
+                be_armed = bool(current_trade.get('be_armed', False)) if current_trade is not None else False
+                active_sl = (
+                    float(entry_price)
+                    if be_armed
+                    else (float(current_trade['sl']) if current_trade is not None and current_trade.get('sl') is not None else None)
+                )
                 sl_hit = (
                     self.exit_mode in {'tp', 'sl'}
                     and current_trade is not None
-                    and current_trade.get('sl') is not None
-                    and float(row['High']) >= float(current_trade['sl'])
+                    and active_sl is not None
+                    and float(row['High']) >= active_sl
                 )
                 tp_hit = (
                     self.exit_mode == 'tp'
@@ -646,13 +761,13 @@ class SupertrendStrategy:
                     and float(row['Low']) <= float(current_trade['tp'])
                 )
                 if sl_hit:
-                    exit_price = float(current_trade['sl'])
+                    exit_price = float(active_sl)
                     pnl = (entry_price - exit_price) * qty
                     equity += pnl
                     current_trade.update({
                         'exit_date': row['Date'],
                         'exit_price': exit_price,
-                        'exit_reason': 'SL',
+                        'exit_reason': 'BE' if be_armed else 'SL',
                         'pnl': pnl,
                         'return': (pnl / trade_equity) * 100 if trade_equity else 0,
                         'asset_after': equity,
@@ -690,10 +805,24 @@ class SupertrendStrategy:
                     trades.append(current_trade)
                     df.loc[df.index[i], 'signal'] = 2
                     position = 0
+                elif (
+                    self.exit_mode == 'tp'
+                    and self.breakeven_r > 0.0
+                    and not be_armed
+                    and current_trade is not None
+                    and current_trade.get('sl') is not None
+                ):
+                    orig_risk = float(current_trade['sl']) - float(entry_price)
+                    be_trigger_px = float(entry_price) - self.breakeven_r * orig_risk
+                    if orig_risk > 0.0 and float(row['Low']) <= be_trigger_px:
+                        current_trade['be_armed'] = True
+                        current_trade['be_triggered_date'] = row['Date']
+                        current_trade['be_trigger_price'] = be_trigger_px
 
             base_ok = (
                 position == 0
                 and pending_entry is None
+                and wave_unlocked
                 and (self.exit_mode == 'trend' or not np.isnan(swing_low[i]))
                 and (self.exit_mode == 'trend' or not np.isnan(swing_high[i]))
             )
@@ -914,6 +1043,12 @@ class SupertrendStrategy:
                         position = 1
                         tp_price = entry_price + (self.tp_multiplier * risk) if self.exit_mode == 'tp' else None
                         sl_price = float(swing_low[i]) if self.exit_mode in {'tp', 'sl'} else None
+                        be_trigger_px = (
+                            entry_price + (self.breakeven_r * risk)
+                            if (self.exit_mode == 'tp' and self.breakeven_r > 0.0)
+                            else None
+                        )
+                        trade_count += 1
                         current_trade = {
                             'entry_date': row['Date'],
                             'entry_reason': (
@@ -930,11 +1065,14 @@ class SupertrendStrategy:
                             'qty': qty,
                             'tp': tp_price,
                             'sl': sl_price,
+                            'be_trigger_price': be_trigger_px,
+                            'be_armed': False,
+                            'be_triggered_date': None,
+                            'wave_trade_num': int(trade_count),
                             'exit_reason': None,
                             'pnl': None,
                             'return': None,
                         }
-                        trade_count += 1
                         df.loc[df.index[i], 'signal'] = 1
                 elif short_cond and not self.long_only:
                     trade_equity = equity

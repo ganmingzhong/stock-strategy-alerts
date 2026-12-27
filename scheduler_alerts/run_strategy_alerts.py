@@ -15,6 +15,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from strategy import SupertrendStrategy  # noqa: E402
+from universe_screener import get_screened_universe  # noqa: E402
 
 
 CONFIG_PATH = Path(os.getenv("STRATEGY_ALERT_CONFIG", SCHEDULER_DIR / "strategy_alert_config.json"))
@@ -95,11 +96,41 @@ MODE_CONFIG = {
         "label": "Supertrend + EMA200 + ADX Rising with TP",
         "description": "ADX rising strategy with take-profit exits instead of trend-change exits.",
     },
+    "ema_cross_30pct_adx_tp": {
+        "entry_mode": "adx_anytime",
+        "exit_mode": "tp",
+        "label": "EMA200 Cross + 30% Wave -> Supertrend + ADX (Swing TP/SL)",
+        "description": "Requires +30% cumulative rise after crossing above EMA200 (skipping re-wait on short dips <= skip_wave_gain_days), then enters on Supertrend + ADX with Swing TP/SL exit.",
+        "default_min_wave_gain_pct": 30.0,
+        "default_breakeven_r": 0.0,
+    },
+    "ema_cross_30pct_adx_tp_be": {
+        "entry_mode": "adx_anytime",
+        "exit_mode": "tp",
+        "label": "EMA200 Cross + 30% Wave -> Supertrend + ADX (Swing TP/SL + Breakeven)",
+        "description": "Strategy #14: +30% post-EMA200 wave filter + Supertrend + ADX with Swing TP/SL exit and next-bar Breakeven Stop once profit reaches +breakeven_r.",
+        "default_min_wave_gain_pct": 30.0,
+        "default_breakeven_r": 1.25,
+    },
 }
 
-ADX_MODES = {"adx_trend", "adx_tp", "adx_uptrend", "adx_uptrend_tp"}
+ADX_MODES = {
+    "adx_trend",
+    "adx_tp",
+    "adx_uptrend",
+    "adx_uptrend_tp",
+    "ema_cross_30pct_adx_tp",
+    "ema_cross_30pct_adx_tp_be",
+}
 ADX_UPTREND_MODES = {"adx_uptrend", "adx_uptrend_tp"}
-TP_MODES = {"tp", "adx_tp", "adx_uptrend_tp", "supertrend_no_ema_tp"}
+TP_MODES = {
+    "tp",
+    "adx_tp",
+    "adx_uptrend_tp",
+    "supertrend_no_ema_tp",
+    "ema_cross_30pct_adx_tp",
+    "ema_cross_30pct_adx_tp_be",
+}
 
 
 def load_json(path, default):
@@ -181,6 +212,13 @@ def build_strategy(params):
         raise ValueError(f"Unsupported mode {mode!r}. Use one of: {', '.join(MODE_CONFIG)}")
 
     mode_config = MODE_CONFIG[mode]
+    min_wave_gain_pct = float(
+        params.get("min_wave_gain_pct", mode_config.get("default_min_wave_gain_pct", 0.0))
+    )
+    skip_wave_gain_days = int(params.get("skip_wave_gain_days", 0))
+    breakeven_r = float(
+        params.get("breakeven_r", mode_config.get("default_breakeven_r", 0.0))
+    )
     return SupertrendStrategy(
         atr_length=int(params.get("atr_length", 14)),
         factor=float(params.get("factor", 3.0)),
@@ -196,6 +234,9 @@ def build_strategy(params):
         adx_threshold=float(params.get("adx_threshold", 25)),
         adx_trend_lookback=int(params.get("adx_trend_lookback", 3)),
         trade_count_logic=params.get("trade_count_logic", "legacy"),
+        min_wave_gain_pct=min_wave_gain_pct,
+        skip_wave_gain_days=skip_wave_gain_days,
+        breakeven_r=breakeven_r,
     )
 
 
@@ -232,6 +273,17 @@ def format_strategy_params(params):
     if mode in ADX_UPTREND_MODES:
         parts.append(f"adx_trend_lookback={int(params.get('adx_trend_lookback', 3))}")
 
+    mode_cfg = MODE_CONFIG.get(mode, {})
+    mwg = float(params.get("min_wave_gain_pct", mode_cfg.get("default_min_wave_gain_pct", 0.0)))
+    if mwg > 0:
+        parts.append(f"min_wave_gain_pct={mwg:g}%")
+    swd = int(params.get("skip_wave_gain_days", 0))
+    if swd > 0:
+        parts.append(f"skip_wave_gain_days={swd}d")
+    ber = float(params.get("breakeven_r", mode_cfg.get("default_breakeven_r", 0.0)))
+    if ber > 0:
+        parts.append(f"breakeven_r=+{ber:g}R")
+
     if params.get("source"):
         parts.append(f"source={params['source']}")
 
@@ -243,27 +295,65 @@ def format_strategy_description(params):
     return MODE_CONFIG.get(mode, {}).get("description", "Select a strategy to see its rules.")
 
 
-def collect_latest_events(symbol, params, results, trades):
+def collect_latest_events(symbol, params, results, trades, universe_meta=None):
     if results.empty:
         return []
 
     mode = str(params.get("mode", "weekly_trend")).strip().lower()
-    mode_label = MODE_CONFIG[mode]["label"]
+    mode_cfg = MODE_CONFIG[mode]
+    mode_label = mode_cfg["label"]
     strategy_params = format_strategy_params(params)
     strategy_description = format_strategy_description(params)
     alert_on = set(params.get("alert_on") or ["entry_signal", "exit_signal"])
     latest = results.iloc[-1]
     latest_date = latest["Date"]
+    latest_date_only = pd.to_datetime(latest_date).date()
     adx_line = f"ADX: {format_price(latest.get('adx'))}\n" if mode in ADX_MODES else ""
+    universe_line = ""
+    if universe_meta:
+        scanner_lbl = universe_meta.get("scanner_name") or "Universe Scanner"
+        sec_lbl = universe_meta.get("sector") or "-"
+        mc_b = universe_meta.get("market_cap_b")
+        mc_pct = universe_meta.get("mcap_percentile")
+        mc_str = f"${float(mc_b):,.1f}B ({float(mc_pct):.1f}%ile)" if mc_b is not None and mc_pct is not None else "-"
+        universe_line = f"Scanner: {scanner_lbl}\nSector / MCap: {sec_lbl} | {mc_str}\n"
+
     events = []
 
     if "entry_signal" in alert_on and int(latest.get("signal", 0) or 0) in {1, -1}:
         side = "LONG" if int(latest["signal"]) == 1 else "SHORT"
+        matched_trade = None
+        for tr in reversed(trades or []):
+            ed = tr.get("entry_date")
+            if ed is not None and pd.to_datetime(ed).date() == latest_date_only:
+                matched_trade = tr
+                break
+
+        risk_lines = ""
+        if matched_trade is not None:
+            ep = matched_trade.get("entry_price")
+            sl = matched_trade.get("sl")
+            tp = matched_trade.get("tp")
+            be_px = matched_trade.get("be_trigger_price")
+            w_num = matched_trade.get("wave_trade_num")
+            if ep and sl:
+                sl_pct = ((float(sl) - float(ep)) / float(ep)) * 100.0
+                risk_lines += f"Stop-Loss: ${format_price(sl)} ({sl_pct:+.2f}%)\n"
+            if ep and tp:
+                tp_pct = ((float(tp) - float(ep)) / float(ep)) * 100.0
+                risk_lines += f"Take-Profit: ${format_price(tp)} ({tp_pct:+.2f}%)\n"
+            if be_px is not None:
+                ber = float(params.get("breakeven_r", mode_cfg.get("default_breakeven_r", 0.0)))
+                risk_lines += f"Breakeven Trigger (+{ber:g}R): ${format_price(be_px)}\n"
+            if w_num is not None:
+                risk_lines += f"Wave Trade #: {int(w_num)} / {int(params.get('max_trades', 1))}\n"
+
         events.append({
             "key": event_key(symbol, mode, f"{side.lower()}_entry_signal", latest_date),
             "title": f"{symbol} {side} entry signal",
             "body": (
                 f"Signal bar: {pd.to_datetime(latest_date).strftime('%Y-%m-%d')}\n"
+                f"{universe_line}"
                 f"Mode: {mode_label}\n"
                 f"Strategy: {strategy_description}\n"
                 f"Strategy params: {strategy_params}\n"
@@ -271,10 +361,37 @@ def collect_latest_events(symbol, params, results, trades):
                 f"EMA {params.get('ema_length', 200)}: {format_price(latest.get('ema200'))}\n"
                 f"Supertrend: {'Bullish' if int(latest.get('direction', 0)) == 1 else 'Bearish'}\n"
                 f"{adx_line}"
-                f"Weekly Supertrend: {format_weekly_direction(latest)}\n"
+                f"{risk_lines}"
                 "Action: review for next market open."
             ),
         })
+
+    if "breakeven_trigger" in alert_on:
+        for trade in trades or []:
+            be_dt = trade.get("be_triggered_date")
+            if be_dt is None:
+                continue
+            if pd.to_datetime(be_dt).date() != latest_date_only:
+                continue
+            # Do not fire breakeven alert if the trade already closed on the exact same day
+            ex_dt = trade.get("exit_date")
+            ex_reason = str(trade.get("exit_reason") or "").strip().lower()
+            if ex_dt is not None and ex_reason != "end of data" and pd.to_datetime(ex_dt).date() == latest_date_only:
+                continue
+            ber = float(params.get("breakeven_r", mode_cfg.get("default_breakeven_r", 0.0)))
+            events.append({
+                "key": event_key(symbol, mode, "breakeven_trigger", be_dt),
+                "title": f"{symbol} BREAKEVEN trigger (+{ber:g}R reached)",
+                "body": (
+                    f"Trigger date: {pd.to_datetime(be_dt).strftime('%Y-%m-%d')}\n"
+                    f"{universe_line}"
+                    f"Mode: {mode_label}\n"
+                    f"Entry price (New SL): ${format_price(trade.get('entry_price'))}\n"
+                    f"Trigger price (+{ber:g}R): ${format_price(trade.get('be_trigger_price'))}\n"
+                    f"Take-Profit target: ${format_price(trade.get('tp'))}\n"
+                    f"Action: move Stop-Loss to Breakeven (${format_price(trade.get('entry_price'))})."
+                ),
+            })
 
     if "exit_signal" in alert_on:
         for trade in trades or []:
@@ -283,13 +400,14 @@ def collect_latest_events(symbol, params, results, trades):
                 continue
             if str(trade.get("exit_reason") or "").strip().lower() == "end of data":
                 continue
-            if pd.to_datetime(exit_date).date() != pd.to_datetime(latest_date).date():
+            if pd.to_datetime(exit_date).date() != latest_date_only:
                 continue
             events.append({
                 "key": event_key(symbol, mode, f"{trade.get('type', 'position')}_exit", exit_date),
                 "title": f"{symbol} exit signal",
                 "body": (
                     f"Exit date: {pd.to_datetime(exit_date).strftime('%Y-%m-%d')}\n"
+                    f"{universe_line}"
                     f"Mode: {mode_label}\n"
                     f"Strategy: {strategy_description}\n"
                     f"Strategy params: {strategy_params}\n"
@@ -338,7 +456,7 @@ def send_slack_message(text):
         raise RuntimeError(f"Failed to send Slack message: {exc}") from exc
 
 
-def run_symbol(symbol, params):
+def run_symbol(symbol, params, universe_meta=None):
     interval = str(params.get("interval", "1d"))
     history_days = int(params.get("history_days", 900))
     data = download_history(symbol, interval, history_days)
@@ -347,7 +465,7 @@ def run_symbol(symbol, params):
 
     strategy = build_strategy(params)
     results, trades = strategy.backtest(data.copy())
-    return collect_latest_events(symbol, params, results, trades), results
+    return collect_latest_events(symbol, params, results, trades, universe_meta=universe_meta), results
 
 
 def main():
@@ -387,6 +505,55 @@ def main():
                 "body": str(exc),
                 "persist": False,
             })
+
+    # Dynamic S&P 500 Universe Scanners (runs alongside manual symbols above)
+    universe_scanners = config.get("universe_scanners", []) or []
+    for scanner in universe_scanners:
+        if not scanner.get("enabled", True):
+            print(f"[SKIP] Universe scanner '{scanner.get('name', 'unnamed')}' disabled")
+            continue
+        scanner_name = str(scanner.get("name") or "S&P 500 Universe Scanner")
+        scanner_params = merged_params(defaults, scanner)
+        try:
+            shortlist = get_screened_universe(
+                cache_dir=YFINANCE_CACHE_DIR,
+                sectors=scanner.get("sectors"),
+                min_mcap_percentile=float(scanner.get("min_mcap_percentile", 85.0)),
+                min_market_cap_b=float(scanner.get("min_market_cap_b", 0.0)),
+            )
+            print(f"[SCANNER] '{scanner_name}': {len(shortlist)} stocks passed filter")
+        except Exception as exc:
+            pending_events.append({
+                "key": event_key("UNIVERSE", str(scanner_params.get("mode", "unknown")), "error", datetime.utcnow()),
+                "title": f"Universe scanner '{scanner_name}' failed",
+                "body": str(exc),
+                "persist": False,
+            })
+            continue
+
+        for item in shortlist:
+            sym = item["symbol"]
+            meta = dict(item)
+            meta["scanner_name"] = scanner_name
+            try:
+                events, results = run_symbol(sym, scanner_params, universe_meta=meta)
+                latest_date = results.iloc[-1]["Date"].strftime("%Y-%m-%d") if not results.empty else "-"
+                print(
+                    f"[OK][{scanner_name}] {sym} ({item['sector']}, ${item['market_cap_b']}B, "
+                    f"{item['mcap_percentile']}%ile): checked through {latest_date}, events={len(events)}"
+                )
+                for event in events:
+                    if event["key"] in sent:
+                        print(f"[SKIP] Already alerted {event['key']}")
+                        continue
+                    pending_events.append(event)
+            except Exception as exc:
+                pending_events.append({
+                    "key": event_key(sym, str(scanner_params.get("mode", "unknown")), "error", datetime.utcnow()),
+                    "title": f"[{scanner_name}] {sym} alert check failed",
+                    "body": str(exc),
+                    "persist": False,
+                })
 
     for event in pending_events:
         text = f"*{event['title']}*\n{event['body']}"
