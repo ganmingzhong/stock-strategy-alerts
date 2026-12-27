@@ -197,6 +197,79 @@ class StrategyAlertTests(unittest.TestCase):
         self.assertEqual(s.skip_wave_gain_days, 20)
         self.assertEqual(s.breakeven_r, 1.25)
 
+    def test_exit_bar_waits_until_next_bar_for_reentry_and_exit_alert_includes_entry_date_and_wave_num(self):
+        dates = pd.date_range("2026-01-01", periods=7, freq="D")
+
+        class AlwaysBullishAdxStrategy(SupertrendStrategy):
+            def calculate_indicators(self, df):
+                df = super().calculate_indicators(df)
+                df["ema200"] = 90.0
+                df["supertrend"] = 95.0
+                df["direction"] = 1
+                df["adx"] = 30.0
+                return df
+
+        # Bar 2: enters Trade #1 at Close=100, SL=swing_low=96 (risk=4), TP=108
+        # Bar 3: holds (High=105 < 108, Low=98 > 96)
+        # Bar 4: High=110 hits TP=108 -> must NOT re-enter on Bar 4
+        # Bar 5: enters Trade #2 at Close=109
+        data = pd.DataFrame({
+            "Date": dates,
+            "Open":  [98.0, 99.0, 100.0, 101.0, 102.0, 108.0, 109.0],
+            "High":  [99.0, 100.0, 101.0, 105.0, 110.0, 110.0, 111.0],
+            "Low":   [96.0, 96.0, 97.0,  98.0, 101.0, 105.0, 106.0],
+            "Close": [98.0, 99.0, 100.0, 103.0, 107.0, 109.0, 110.0],
+            "Volume": [1000] * len(dates),
+        })
+
+        strat = AlwaysBullishAdxStrategy(
+            atr_length=2,
+            factor=3.0,
+            ema_length=2,
+            swing_lookback=2,
+            tp_multiplier=2.0,
+            max_trades=3,
+            exit_mode="tp",
+            entry_mode="adx_anytime",
+            adx_threshold=25.0,
+            long_only=True,
+        )
+
+        # Slice through bar 4 (the TP exit bar): should emit ONLY exit signal, no same-bar re-entry
+        res_exit, trades_exit = strat.backtest(data.iloc[:5].copy())
+        self.assertEqual(len(trades_exit), 1)
+        self.assertEqual(trades_exit[0]["exit_reason"], "TP")
+        self.assertEqual(trades_exit[0]["wave_trade_num"], 1)
+        self.assertEqual(res_exit.iloc[-1]["signal"], 2)
+
+        events_exit = collect_latest_events(
+            "PANW",
+            {
+                "mode": "adx_tp",
+                "atr_length": 14,
+                "factor": 3.0,
+                "ema_length": 200,
+                "swing_lookback": 12,
+                "tp_multiplier": 2.0,
+                "max_trades": 3,
+                "adx_threshold": 25.0,
+                "alert_on": ["entry_signal", "exit_signal"],
+            },
+            res_exit,
+            trades_exit,
+        )
+        self.assertEqual(len(events_exit), 1)
+        self.assertEqual(events_exit[0]["title"], "PANW exit signal")
+        self.assertIn("Entry date: 2026-01-03", events_exit[0]["body"])
+        self.assertIn("Wave Trade #: 1 / 3", events_exit[0]["body"])
+
+        # Slice through bar 5 (next bar after exit): Trade #2 enters on bar 5
+        res_next, trades_next = strat.backtest(data.iloc[:6].copy())
+        self.assertEqual(len(trades_next), 2)
+        self.assertEqual(pd.to_datetime(trades_next[1]["entry_date"]), dates[5])
+        self.assertEqual(trades_next[1]["wave_trade_num"], 2)
+        self.assertEqual(res_next.iloc[-1]["signal"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

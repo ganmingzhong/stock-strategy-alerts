@@ -611,6 +611,8 @@ class SupertrendStrategy:
                             qty = fill_qty
                             tp_price = fill_price + (self.tp_multiplier * risk) if self.exit_mode == 'tp' else None
                             sl_price = float(swing_low[sig_i]) if self.exit_mode in {'tp', 'sl'} else None
+                            if pending_entry.get('count_toward_max', True):
+                                trade_count += 1
                             current_trade = {
                                 'entry_date': fill_row['Date'],
                                 'entry_reason': 'cross_entry' if pending_entry.get('is_cross_entry') else 'trend_follow_on',
@@ -621,12 +623,11 @@ class SupertrendStrategy:
                                 'qty': qty,
                                 'tp': tp_price,
                                 'sl': sl_price,
+                                'wave_trade_num': int(trade_count) if pending_entry.get('count_toward_max', True) else None,
                                 'exit_reason': None,
                                 'pnl': None,
                                 'return': None,
                             }
-                            if pending_entry.get('count_toward_max', True):
-                                trade_count += 1
                             if pending_entry.get('is_cross_entry'):
                                 awaiting_cross_entry = False
                             if self.entry_mode == 'cross':
@@ -640,6 +641,8 @@ class SupertrendStrategy:
                             qty = fill_qty
                             tp_price = fill_price - (self.tp_multiplier * risk) if self.exit_mode == 'tp' else None
                             sl_price = float(swing_high[sig_i]) if self.exit_mode in {'tp', 'sl'} else None
+                            if pending_entry.get('count_toward_max', True):
+                                trade_count += 1
                             current_trade = {
                                 'entry_date': fill_row['Date'],
                                 'entry_reason': 'cross_entry' if pending_entry.get('is_cross_entry') else 'trend_follow_on',
@@ -650,12 +653,11 @@ class SupertrendStrategy:
                                 'qty': qty,
                                 'tp': tp_price,
                                 'sl': sl_price,
+                                'wave_trade_num': int(trade_count) if pending_entry.get('count_toward_max', True) else None,
                                 'exit_reason': None,
                                 'pnl': None,
                                 'return': None,
                             }
-                            if pending_entry.get('count_toward_max', True):
-                                trade_count += 1
                             if pending_entry.get('is_cross_entry'):
                                 awaiting_cross_entry = False
                             if self.entry_mode == 'cross':
@@ -663,6 +665,7 @@ class SupertrendStrategy:
                             df.loc[df.index[i], 'signal'] = -1
                 pending_entry = None
 
+            exited_this_bar = False
             if position == 1:
                 be_armed = bool(current_trade.get('be_armed', False)) if current_trade is not None else False
                 active_sl = (
@@ -697,6 +700,7 @@ class SupertrendStrategy:
                     trades.append(current_trade)
                     df.loc[df.index[i], 'signal'] = -2
                     position = 0
+                    exited_this_bar = True
                 elif tp_hit:
                     exit_price = float(current_trade['tp'])
                     pnl = (exit_price - entry_price) * qty
@@ -712,6 +716,7 @@ class SupertrendStrategy:
                     trades.append(current_trade)
                     df.loc[df.index[i], 'signal'] = 2
                     position = 0
+                    exited_this_bar = True
                 elif self.exit_mode == 'trend' and just_turned_red:
                     exit_price = row['Close']
                     pnl = (exit_price - entry_price) * qty
@@ -727,6 +732,7 @@ class SupertrendStrategy:
                     trades.append(current_trade)
                     df.loc[df.index[i], 'signal'] = -2
                     position = 0
+                    exited_this_bar = True
                 elif (
                     self.exit_mode == 'tp'
                     and self.breakeven_r > 0.0
@@ -775,6 +781,7 @@ class SupertrendStrategy:
                     trades.append(current_trade)
                     df.loc[df.index[i], 'signal'] = 2
                     position = 0
+                    exited_this_bar = True
                 elif tp_hit:
                     exit_price = float(current_trade['tp'])
                     pnl = (entry_price - exit_price) * qty
@@ -790,6 +797,7 @@ class SupertrendStrategy:
                     trades.append(current_trade)
                     df.loc[df.index[i], 'signal'] = 2
                     position = 0
+                    exited_this_bar = True
                 elif self.exit_mode == 'trend' and just_turned_green:
                     exit_price = row['Close']
                     pnl = (entry_price - exit_price) * qty
@@ -805,6 +813,7 @@ class SupertrendStrategy:
                     trades.append(current_trade)
                     df.loc[df.index[i], 'signal'] = 2
                     position = 0
+                    exited_this_bar = True
                 elif (
                     self.exit_mode == 'tp'
                     and self.breakeven_r > 0.0
@@ -821,6 +830,7 @@ class SupertrendStrategy:
 
             base_ok = (
                 position == 0
+                and not exited_this_bar
                 and pending_entry is None
                 and wave_unlocked
                 and (self.exit_mode == 'trend' or not np.isnan(swing_low[i]))
@@ -1084,6 +1094,7 @@ class SupertrendStrategy:
                         position = -1
                         tp_price = entry_price - (self.tp_multiplier * risk) if self.exit_mode == 'tp' else None
                         sl_price = float(swing_high[i]) if self.exit_mode in {'tp', 'sl'} else None
+                        trade_count += 1
                         current_trade = {
                             'entry_date': row['Date'],
                             'entry_reason': (
@@ -1100,11 +1111,11 @@ class SupertrendStrategy:
                             'qty': qty,
                             'tp': tp_price,
                             'sl': sl_price,
+                            'wave_trade_num': int(trade_count),
                             'exit_reason': None,
                             'pnl': None,
                             'return': None,
                         }
-                        trade_count += 1
                         df.loc[df.index[i], 'signal'] = -1
             else:
                 if long_cond:
@@ -1538,6 +1549,7 @@ class SupertrendEmaGridSearchStrategy:
                                 cross_line_trade_taken = True
                 pending_entry = None
 
+            exited_this_bar = False
             if position is not None:
                 exited = False
                 exit_px = c
@@ -1598,9 +1610,11 @@ class SupertrendEmaGridSearchStrategy:
                         'return': (pnl / position['trade_equity']) * 100 if position.get('trade_equity') else 0,
                     })
                     position = None
+                    exited_this_bar = True
 
             base_ok = (
                 position is None
+                and not exited_this_bar
                 and pending_entry is None
                 and (self.exit_mode == 'trend' or not np.isnan(sw_low[i]))
                 and (self.exit_mode == 'trend' or not np.isnan(sw_high[i]))

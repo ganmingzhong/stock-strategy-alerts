@@ -402,16 +402,30 @@ def collect_latest_events(symbol, params, results, trades, universe_meta=None):
                 continue
             if pd.to_datetime(exit_date).date() != latest_date_only:
                 continue
+            entry_date = trade.get("entry_date")
+            entry_date_str = (
+                pd.to_datetime(entry_date).strftime("%Y-%m-%d")
+                if entry_date is not None and not pd.isna(entry_date)
+                else "-"
+            )
+            w_num = trade.get("wave_trade_num")
+            wave_trade_line = (
+                f"Wave Trade #: {int(w_num)} / {int(params.get('max_trades', 1))}\n"
+                if w_num is not None
+                else ""
+            )
             events.append({
                 "key": event_key(symbol, mode, f"{trade.get('type', 'position')}_exit", exit_date),
                 "title": f"{symbol} exit signal",
                 "body": (
                     f"Exit date: {pd.to_datetime(exit_date).strftime('%Y-%m-%d')}\n"
+                    f"Entry date: {entry_date_str}\n"
                     f"{universe_line}"
                     f"Mode: {mode_label}\n"
                     f"Strategy: {strategy_description}\n"
                     f"Strategy params: {strategy_params}\n"
                     f"Side: {str(trade.get('type') or '-').upper()}\n"
+                    f"{wave_trade_line}"
                     f"Exit reason: {trade.get('exit_reason') or '-'}\n"
                     f"Entry: {format_price(trade.get('entry_price'))}\n"
                     f"Exit: {format_price(trade.get('exit_price'))}\n"
