@@ -644,6 +644,27 @@
       "max_trades": 2,
       "adx_threshold": 25.0,
       "adx_trend_lookback": 3
+    },
+    "TQQQ": {
+      "enabled": true,
+      "long_only": true,
+      "source": "supertrend_analysis_tqqq_strat6",
+      "mode": "adx_tp",
+      "interval": "1d",
+      "history_days": 1825,
+      "atr_length": 10,
+      "factor": 3.0,
+      "ema_length": 200,
+      "swing_lookback": 20,
+      "tp_multiplier": 3.0,
+      "max_trades": 2,
+      "adx_threshold": 20.0,
+      "adx_trend_lookback": 3,
+      "trade_count_logic": "legacy",
+      "alert_on": [
+        "entry_signal",
+        "exit_signal"
+      ]
     }
   }
 }
