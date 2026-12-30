@@ -43,6 +43,43 @@
         "breakeven_trigger",
         "exit_signal"
       ]
+    },
+    {
+      "name": "Bursa Malaysia Growth Top 100 (Option A — Strat #14)",
+      "enabled": true,
+      "source": "supertrend_analysis_malaysia_option_a",
+      "universe_type": "static_json",
+      "universe_file": "malaysia_universe.json",
+      "sectors": [
+        "Basic Materials",
+        "Industrials",
+        "Real Estate",
+        "Technology",
+        "Utilities"
+      ],
+      "mode": "ema_cross_30pct_adx_tp_be",
+      "long_only": true,
+      "interval": "1d",
+      "history_days": 1825,
+      "atr_length": 10,
+      "factor": 3.0,
+      "ema_length": 200,
+      "swing_lookback": 12,
+      "tp_multiplier": 2.0,
+      "adx_threshold": 20.0,
+      "adx_trend_lookback": 3,
+      "max_trades": 2,
+      "trade_count_logic": "legacy",
+      "min_wave_gain_pct": 30.0,
+      "skip_wave_gain_days": 20,
+      "breakeven_r": 1.25,
+      "block_barcode": true,
+      "min_avg_turnover_local": 2000000,
+      "alert_on": [
+        "entry_signal",
+        "breakeven_trigger",
+        "exit_signal"
+      ]
     }
   ],
   "symbols": {

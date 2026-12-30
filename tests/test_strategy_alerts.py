@@ -15,7 +15,11 @@ for path in (BACKEND_DIR, SCHEDULER_DIR):
 
 from strategy import SupertrendStrategy  # noqa: E402
 from run_strategy_alerts import build_strategy, collect_latest_events  # noqa: E402
-from universe_screener import screen_universe_records  # noqa: E402
+from universe_screener import (  # noqa: E402
+    check_chart_quality,
+    get_static_list_universe,
+    screen_universe_records,
+)
 
 
 class LastBarEntryStrategy(SupertrendStrategy):
@@ -269,6 +273,45 @@ class StrategyAlertTests(unittest.TestCase):
         self.assertEqual(pd.to_datetime(trades_next[1]["entry_date"]), dates[5])
         self.assertEqual(trades_next[1]["wave_trade_num"], 2)
         self.assertEqual(res_next.iloc[-1]["signal"], 1)
+
+    def test_malaysia_static_universe_and_chart_quality_filter(self):
+        my_path = SCHEDULER_DIR / "malaysia_universe.json"
+        growth = get_static_list_universe(
+            list_path=my_path,
+            sectors=["Basic Materials", "Industrials", "Real Estate", "Technology", "Utilities"],
+        )
+        syms = {row["symbol"] for row in growth}
+        self.assertGreaterEqual(len(growth), 50)
+        self.assertIn("5398.KL", syms)  # Gamuda
+        self.assertIn("0215.KL", syms)  # Solarvest
+        self.assertNotIn("1155.KL", syms)  # Maybank (Financial Services excluded)
+
+        dts = pd.date_range("2026-01-01", periods=20, freq="B")
+        barcode_df = pd.DataFrame({
+            "Date": dts,
+            "Open": [0.20, 0.205] * 10,
+            "High": [0.205] * 20,
+            "Low": [0.20] * 20,
+            "Close": [0.20, 0.205] * 10,
+            "Volume": [50_000_000] * 20,
+        })
+        q_bc = check_chart_quality(barcode_df, block_barcode=True, min_avg_turnover_local=2_000_000)
+        self.assertFalse(q_bc["ok"])
+        self.assertIn("barcode_chart", q_bc["reason"])
+
+        clean_df = pd.DataFrame({
+            "Date": dts,
+            "Open": [2.0 + i * 0.05 for i in range(20)],
+            "High": [2.1 + i * 0.05 for i in range(20)],
+            "Low": [1.95 + i * 0.05 for i in range(20)],
+            "Close": [2.05 + i * 0.05 for i in range(20)],
+            "Volume": [2_000_000] * 20,
+        })
+        q_ok = check_chart_quality(clean_df, block_barcode=True, min_avg_turnover_local=2_000_000)
+        self.assertTrue(q_ok["ok"])
+        q_low_vol = check_chart_quality(clean_df.assign(Volume=100_000), block_barcode=True, min_avg_turnover_local=2_000_000)
+        self.assertFalse(q_low_vol["ok"])
+        self.assertIn("low_turnover", q_low_vol["reason"])
 
 
 if __name__ == "__main__":

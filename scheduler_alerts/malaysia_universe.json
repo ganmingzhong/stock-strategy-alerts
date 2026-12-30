@@ -1,0 +1,492 @@
+{
+  "last_reviewed": "2026-12-30",
+  "next_review_due": "2027-06-30",
+  "review_notes": "Option A: Refresh semi-annually every June & December after the official FBM KLCI + FBM Mid 70 (FBM 100) rebalance, plus any new RM 1B+ growth IPOs.",
+  "tickers": [
+    {
+      "symbol": "1155.KL",
+      "name": "MAYBANK",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "1295.KL",
+      "name": "PBBANK",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "1023.KL",
+      "name": "CIMB",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "5819.KL",
+      "name": "HLBANK",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "1066.KL",
+      "name": "RHBBANK",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "1015.KL",
+      "name": "AMBANK",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "1082.KL",
+      "name": "HLFG",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "1818.KL",
+      "name": "BURSA",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "2488.KL",
+      "name": "ABMB",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "5258.KL",
+      "name": "BIMB",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "5347.KL",
+      "name": "TENAGA",
+      "sector": "Utilities"
+    },
+    {
+      "symbol": "6742.KL",
+      "name": "YTLPOWR",
+      "sector": "Utilities"
+    },
+    {
+      "symbol": "4677.KL",
+      "name": "YTL",
+      "sector": "Utilities"
+    },
+    {
+      "symbol": "4863.KL",
+      "name": "TM",
+      "sector": "Communication Services"
+    },
+    {
+      "symbol": "6012.KL",
+      "name": "MAXIS",
+      "sector": "Communication Services"
+    },
+    {
+      "symbol": "6947.KL",
+      "name": "CDB",
+      "sector": "Communication Services"
+    },
+    {
+      "symbol": "6888.KL",
+      "name": "AXIATA",
+      "sector": "Communication Services"
+    },
+    {
+      "symbol": "6033.KL",
+      "name": "PETGAS",
+      "sector": "Energy"
+    },
+    {
+      "symbol": "5209.KL",
+      "name": "GASMSIA",
+      "sector": "Utilities"
+    },
+    {
+      "symbol": "5398.KL",
+      "name": "GAMUDA",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "5211.KL",
+      "name": "SUNWAY",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "3336.KL",
+      "name": "IJM",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "5246.KL",
+      "name": "WPRTS",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "3816.KL",
+      "name": "MISC",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "0166.KL",
+      "name": "INARI",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "0128.KL",
+      "name": "FRONTKN",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "0138.KL",
+      "name": "ZETRIX",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "3867.KL",
+      "name": "MPI",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "7160.KL",
+      "name": "PENTA",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "0097.KL",
+      "name": "VITROX",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "5005.KL",
+      "name": "UNISEM",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "0208.KL",
+      "name": "GREATEC",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "8869.KL",
+      "name": "PMETAL",
+      "sector": "Basic Materials"
+    },
+    {
+      "symbol": "5183.KL",
+      "name": "PCHEM",
+      "sector": "Basic Materials"
+    },
+    {
+      "symbol": "5681.KL",
+      "name": "PETDAG",
+      "sector": "Energy"
+    },
+    {
+      "symbol": "7277.KL",
+      "name": "DIALOG",
+      "sector": "Energy"
+    },
+    {
+      "symbol": "5285.KL",
+      "name": "SDG",
+      "sector": "Consumer Defensive"
+    },
+    {
+      "symbol": "1961.KL",
+      "name": "IOICORP",
+      "sector": "Consumer Defensive"
+    },
+    {
+      "symbol": "2445.KL",
+      "name": "KLK",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "4197.KL",
+      "name": "SIME",
+      "sector": "Consumer Cyclical"
+    },
+    {
+      "symbol": "4065.KL",
+      "name": "PPB",
+      "sector": "Consumer Defensive"
+    },
+    {
+      "symbol": "5225.KL",
+      "name": "IHH",
+      "sector": "Healthcare"
+    },
+    {
+      "symbol": "4707.KL",
+      "name": "NESTLE",
+      "sector": "Consumer Defensive"
+    },
+    {
+      "symbol": "7084.KL",
+      "name": "QL",
+      "sector": "Consumer Defensive"
+    },
+    {
+      "symbol": "5296.KL",
+      "name": "MRDIY",
+      "sector": "Consumer Cyclical"
+    },
+    {
+      "symbol": "5326.KL",
+      "name": "99SMART",
+      "sector": "Consumer Cyclical"
+    },
+    {
+      "symbol": "3182.KL",
+      "name": "GENTING",
+      "sector": "Consumer Cyclical"
+    },
+    {
+      "symbol": "4715.KL",
+      "name": "GENM",
+      "sector": "Consumer Cyclical"
+    },
+    {
+      "symbol": "0215.KL",
+      "name": "SLVEST",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "0223.KL",
+      "name": "SAMAIDEN",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "0225.KL",
+      "name": "SCGBHD",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "0245.KL",
+      "name": "MNHLDG",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "0168.KL",
+      "name": "BMGREEN",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "0193.KL",
+      "name": "KINERGY",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "0217.KL",
+      "name": "PWRWELL",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "0207.KL",
+      "name": "MESTRON",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "5272.KL",
+      "name": "RANHILL",
+      "sector": "Utilities"
+    },
+    {
+      "symbol": "5264.KL",
+      "name": "MALAKOF",
+      "sector": "Utilities"
+    },
+    {
+      "symbol": "0270.KL",
+      "name": "NATGATE",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "5309.KL",
+      "name": "ITMAX",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "0151.KL",
+      "name": "KGB",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "5292.KL",
+      "name": "UWC",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "5286.KL",
+      "name": "MI",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "0104.KL",
+      "name": "GENETEC",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "5302.KL",
+      "name": "ATECH",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "0272.KL",
+      "name": "TTVHB",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "0265.KL",
+      "name": "INFOM",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "0146.KL",
+      "name": "JFTECH",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "0196.KL",
+      "name": "QES",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "0181.KL",
+      "name": "AEMULUS",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "5311.KL",
+      "name": "CEB",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "5301.KL",
+      "name": "CTOS",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "0236.KL",
+      "name": "RAMSSOL",
+      "sector": "Technology"
+    },
+    {
+      "symbol": "0172.KL",
+      "name": "OCK",
+      "sector": "Communication Services"
+    },
+    {
+      "symbol": "5038.KL",
+      "name": "KSL",
+      "sector": "Real Estate"
+    },
+    {
+      "symbol": "5288.KL",
+      "name": "SIMEPROP",
+      "sector": "Real Estate"
+    },
+    {
+      "symbol": "8583.KL",
+      "name": "MAHSING",
+      "sector": "Real Estate"
+    },
+    {
+      "symbol": "5249.KL",
+      "name": "IOIPG",
+      "sector": "Real Estate"
+    },
+    {
+      "symbol": "5148.KL",
+      "name": "UEMS",
+      "sector": "Real Estate"
+    },
+    {
+      "symbol": "8664.KL",
+      "name": "SPSETIA",
+      "sector": "Real Estate"
+    },
+    {
+      "symbol": "5263.KL",
+      "name": "SUNCON",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "5236.KL",
+      "name": "MATRIX",
+      "sector": "Real Estate"
+    },
+    {
+      "symbol": "5200.KL",
+      "name": "UOADEV",
+      "sector": "Real Estate"
+    },
+    {
+      "symbol": "5273.KL",
+      "name": "CHINHIN",
+      "sector": "Basic Materials"
+    },
+    {
+      "symbol": "0192.KL",
+      "name": "INTA",
+      "sector": "Industrials"
+    },
+    {
+      "symbol": "5199.KL",
+      "name": "HIBISCS",
+      "sector": "Energy"
+    },
+    {
+      "symbol": "5210.KL",
+      "name": "ARMADA",
+      "sector": "Energy"
+    },
+    {
+      "symbol": "5185.KL",
+      "name": "AFFIN",
+      "sector": "Financial Services"
+    },
+    {
+      "symbol": "5306.KL",
+      "name": "FFB",
+      "sector": "Consumer Defensive"
+    },
+    {
+      "symbol": "5318.KL",
+      "name": "DXN",
+      "sector": "Consumer Defensive"
+    },
+    {
+      "symbol": "5271.KL",
+      "name": "PECCA",
+      "sector": "Consumer Cyclical"
+    },
+    {
+      "symbol": "5248.KL",
+      "name": "BAUTO",
+      "sector": "Consumer Cyclical"
+    },
+    {
+      "symbol": "5289.KL",
+      "name": "TECHBND",
+      "sector": "Basic Materials"
+    },
+    {
+      "symbol": "5308.KL",
+      "name": "SENFONG",
+      "sector": "Basic Materials"
+    },
+    {
+      "symbol": "0222.KL",
+      "name": "OPTIMAX",
+      "sector": "Healthcare"
+    },
+    {
+      "symbol": "0256.KL",
+      "name": "UMC",
+      "sector": "Healthcare"
+    },
+    {
+      "symbol": "7148.KL",
+      "name": "DPHARMA",
+      "sector": "Healthcare"
+    }
+  ]
+}

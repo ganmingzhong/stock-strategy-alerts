@@ -345,3 +345,96 @@ def get_screened_universe(
         min_mcap_percentile=min_mcap_percentile,
         min_market_cap_b=min_market_cap_b,
     )
+
+
+def get_static_list_universe(
+    list_path: Path,
+    sectors: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    """Load a curated JSON universe file (e.g. malaysia_universe.json) and filter by sectors."""
+    if not list_path.exists():
+        raise FileNotFoundError(f"Universe file not found: {list_path}")
+
+    with list_path.open("r", encoding="utf-8") as handle:
+        payload = json.load(handle)
+
+    raw_items = payload.get("tickers", []) if isinstance(payload, dict) else payload
+    allowed_sectors = {normalize_sector_name(s).lower() for s in sectors} if sectors else None
+
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for item in raw_items:
+        if isinstance(item, str):
+            sym = item.strip().upper()
+            name = sym
+            sec = "Unknown"
+        else:
+            sym = str(item.get("symbol", "")).strip().upper()
+            name = str(item.get("name") or sym)
+            sec = normalize_sector_name(item.get("sector", "Unknown"))
+        if not sym or sym in seen:
+            continue
+        if allowed_sectors is not None and sec.lower() not in allowed_sectors:
+            continue
+        seen.add(sym)
+        out.append({
+            "symbol": sym,
+            "name": name,
+            "sector": sec,
+            "market_cap_b": None,
+            "mcap_percentile": None,
+        })
+    return out
+
+
+def check_chart_quality(
+    data: pd.DataFrame,
+    block_barcode: bool = False,
+    min_avg_turnover_local: float = 0.0,
+    lookback_bars: int = 20,
+    min_unique_closes: int = 8,
+    max_flat_bar_pct: float = 40.0,
+) -> Dict[str, Any]:
+    """Zero-lookahead trailing 20-bar chart quality & liquidity check on the latest bar.
+
+    Returns {'ok': bool, 'reason': str, 'unique_closes': int, 'flat_bar_pct': float, 'avg_turnover': float}.
+    """
+    if data is None or data.empty:
+        return {"ok": False, "reason": "empty_data", "unique_closes": 0, "flat_bar_pct": 100.0, "avg_turnover": 0.0}
+
+    lb = max(5, int(lookback_bars))
+    tail = data.tail(lb)
+    c_vals = np.round(pd.to_numeric(tail["Close"], errors="coerce").to_numpy(dtype=float), 4)
+    o_vals = np.round(pd.to_numeric(tail["Open"], errors="coerce").to_numpy(dtype=float), 4)
+    h_vals = np.round(pd.to_numeric(tail["High"], errors="coerce").to_numpy(dtype=float), 4)
+    l_vals = np.round(pd.to_numeric(tail["Low"], errors="coerce").to_numpy(dtype=float), 4)
+    v_vals = pd.to_numeric(tail["Volume"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+
+    valid = np.isfinite(c_vals) & np.isfinite(o_vals) & np.isfinite(h_vals) & np.isfinite(l_vals)
+    if not valid.any():
+        return {"ok": False, "reason": "invalid_ohlc", "unique_closes": 0, "flat_bar_pct": 100.0, "avg_turnover": 0.0}
+
+    c_v = c_vals[valid]
+    o_v = o_vals[valid]
+    h_v = h_vals[valid]
+    l_v = l_vals[valid]
+    v_v = v_vals[valid]
+
+    uniq_cnt = int(len(np.unique(c_v)))
+    flat_pct = round(float(np.mean(np.isclose(o_v, c_v, atol=1e-6) | np.isclose(h_v, l_v, atol=1e-6)) * 100.0), 1)
+    avg_turnover = float(np.mean(c_v * v_v)) if len(c_v) > 0 else 0.0
+
+    reasons = []
+    if block_barcode and (uniq_cnt < int(min_unique_closes) or flat_pct >= float(max_flat_bar_pct)):
+        reasons.append(f"barcode_chart(uniq={uniq_cnt}, flat={flat_pct:.1f}%)")
+    if float(min_avg_turnover_local or 0.0) > 0.0 and avg_turnover < float(min_avg_turnover_local):
+        reasons.append(f"low_turnover({avg_turnover:,.0f} < {float(min_avg_turnover_local):,.0f})")
+
+    return {
+        "ok": len(reasons) == 0,
+        "reason": "; ".join(reasons),
+        "unique_closes": uniq_cnt,
+        "flat_bar_pct": flat_pct,
+        "avg_turnover": avg_turnover,
+    }
+

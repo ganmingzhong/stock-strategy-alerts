@@ -15,7 +15,11 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from strategy import SupertrendStrategy  # noqa: E402
-from universe_screener import get_screened_universe  # noqa: E402
+from universe_screener import (  # noqa: E402
+    check_chart_quality,
+    get_screened_universe,
+    get_static_list_universe,
+)
 
 
 CONFIG_PATH = Path(os.getenv("STRATEGY_ALERT_CONFIG", SCHEDULER_DIR / "strategy_alert_config.json"))
@@ -312,11 +316,16 @@ def collect_latest_events(symbol, params, results, trades, universe_meta=None):
     universe_line = ""
     if universe_meta:
         scanner_lbl = universe_meta.get("scanner_name") or "Universe Scanner"
+        name_lbl = universe_meta.get("name")
         sec_lbl = universe_meta.get("sector") or "-"
         mc_b = universe_meta.get("market_cap_b")
         mc_pct = universe_meta.get("mcap_percentile")
-        mc_str = f"${float(mc_b):,.1f}B ({float(mc_pct):.1f}%ile)" if mc_b is not None and mc_pct is not None else "-"
-        universe_line = f"Scanner: {scanner_lbl}\nSector / MCap: {sec_lbl} | {mc_str}\n"
+        name_part = f" ({name_lbl})" if name_lbl and str(name_lbl).upper() != str(symbol).upper() else ""
+        if mc_b is not None and mc_pct is not None:
+            mc_str = f" | ${float(mc_b):,.1f}B ({float(mc_pct):.1f}%ile)"
+        else:
+            mc_str = ""
+        universe_line = f"Scanner: {scanner_lbl}\nStock / Sector: {symbol}{name_part} | {sec_lbl}{mc_str}\n"
 
     events = []
 
@@ -479,7 +488,28 @@ def run_symbol(symbol, params, universe_meta=None):
 
     strategy = build_strategy(params)
     results, trades = strategy.backtest(data.copy())
-    return collect_latest_events(symbol, params, results, trades, universe_meta=universe_meta), results
+    events = collect_latest_events(symbol, params, results, trades, universe_meta=universe_meta)
+
+    # Apply zero-lookahead chart quality & liquidity filter to NEW entry signals only
+    # (never suppress breakeven_trigger or exit_signal for already-open positions)
+    block_barcode = bool(params.get("block_barcode", False))
+    min_turnover = float(params.get("min_avg_turnover_local", 0.0) or 0.0)
+    if events and (block_barcode or min_turnover > 0.0):
+        q_chk = check_chart_quality(
+            data,
+            block_barcode=block_barcode,
+            min_avg_turnover_local=min_turnover,
+        )
+        if not q_chk["ok"]:
+            filtered = []
+            for ev in events:
+                if "entry_signal" in str(ev.get("key", "")):
+                    print(f"[FILTER] Blocked entry for {symbol}: {q_chk['reason']}")
+                    continue
+                filtered.append(ev)
+            events = filtered
+
+    return events, results
 
 
 def main():
@@ -520,21 +550,31 @@ def main():
                 "persist": False,
             })
 
-    # Dynamic S&P 500 Universe Scanners (runs alongside manual symbols above)
+    # Dynamic & Curated Universe Scanners (runs alongside manual symbols above)
     universe_scanners = config.get("universe_scanners", []) or []
     for scanner in universe_scanners:
         if not scanner.get("enabled", True):
             print(f"[SKIP] Universe scanner '{scanner.get('name', 'unnamed')}' disabled")
             continue
-        scanner_name = str(scanner.get("name") or "S&P 500 Universe Scanner")
+        scanner_name = str(scanner.get("name") or "Universe Scanner")
         scanner_params = merged_params(defaults, scanner)
+        universe_type = str(scanner.get("universe_type", "sp500")).strip().lower()
         try:
-            shortlist = get_screened_universe(
-                cache_dir=YFINANCE_CACHE_DIR,
-                sectors=scanner.get("sectors"),
-                min_mcap_percentile=float(scanner.get("min_mcap_percentile", 85.0)),
-                min_market_cap_b=float(scanner.get("min_market_cap_b", 0.0)),
-            )
+            if universe_type == "static_json":
+                u_file = Path(scanner.get("universe_file", "malaysia_universe.json"))
+                if not u_file.is_absolute():
+                    u_file = SCHEDULER_DIR / u_file
+                shortlist = get_static_list_universe(
+                    list_path=u_file,
+                    sectors=scanner.get("sectors"),
+                )
+            else:
+                shortlist = get_screened_universe(
+                    cache_dir=YFINANCE_CACHE_DIR,
+                    sectors=scanner.get("sectors"),
+                    min_mcap_percentile=float(scanner.get("min_mcap_percentile", 85.0)),
+                    min_market_cap_b=float(scanner.get("min_market_cap_b", 0.0)),
+                )
             print(f"[SCANNER] '{scanner_name}': {len(shortlist)} stocks passed filter")
         except Exception as exc:
             pending_events.append({
@@ -552,9 +592,14 @@ def main():
             try:
                 events, results = run_symbol(sym, scanner_params, universe_meta=meta)
                 latest_date = results.iloc[-1]["Date"].strftime("%Y-%m-%d") if not results.empty else "-"
+                mc_info = (
+                    f", ${item['market_cap_b']}B, {item['mcap_percentile']}%ile"
+                    if item.get("market_cap_b") is not None and item.get("mcap_percentile") is not None
+                    else ""
+                )
                 print(
-                    f"[OK][{scanner_name}] {sym} ({item['sector']}, ${item['market_cap_b']}B, "
-                    f"{item['mcap_percentile']}%ile): checked through {latest_date}, events={len(events)}"
+                    f"[OK][{scanner_name}] {sym} ({item['sector']}{mc_info}): "
+                    f"checked through {latest_date}, events={len(events)}"
                 )
                 for event in events:
                     if event["key"] in sent:
