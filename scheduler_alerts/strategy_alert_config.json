@@ -126,15 +126,25 @@
     },
     "GLD": {
       "enabled": true,
-      "source": "phone_alert_web",
-      "mode": "tp",
+      "long_only": true,
+      "source": "supertrend_analysis_gld_qqq_bear_hedge",
+      "mode": "adx_tp",
       "interval": "1d",
-      "history_days": 3000,
+      "history_days": 1825,
       "atr_length": 10,
       "factor": 3.0,
-      "swing_lookback": 20,
+      "ema_length": 200,
+      "swing_lookback": 10,
       "tp_multiplier": 2.0,
-      "max_trades": 2
+      "max_trades": 5,
+      "adx_threshold": 20.0,
+      "adx_trend_lookback": 3,
+      "trade_count_logic": "legacy",
+      "require_qqq_below_ema200": true,
+      "alert_on": [
+        "entry_signal",
+        "exit_signal"
+      ]
     },
     "IWM": {
       "enabled": true,
@@ -698,6 +708,29 @@
       "adx_threshold": 20.0,
       "adx_trend_lookback": 3,
       "trade_count_logic": "legacy",
+      "alert_on": [
+        "entry_signal",
+        "exit_signal"
+      ]
+    },
+    "XLF": {
+      "enabled": false,
+      "long_only": true,
+      "source": "supertrend_analysis_xlf_high_wr",
+      "mode": "ema_cross_30pct_adx_tp",
+      "interval": "1d",
+      "history_days": 1825,
+      "atr_length": 10,
+      "factor": 3.0,
+      "ema_length": 200,
+      "swing_lookback": 20,
+      "tp_multiplier": 1.0,
+      "max_trades": 3,
+      "adx_threshold": 20.0,
+      "adx_trend_lookback": 3,
+      "trade_count_logic": "legacy",
+      "min_wave_gain_pct": 20.0,
+      "skip_wave_gain_days": 20,
       "alert_on": [
         "entry_signal",
         "exit_signal"

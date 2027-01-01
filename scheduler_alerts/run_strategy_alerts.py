@@ -479,6 +479,30 @@ def send_slack_message(text):
         raise RuntimeError(f"Failed to send Slack message: {exc}") from exc
 
 
+_BENCHMARK_REGIME_CACHE = {}
+
+
+def check_benchmark_below_ema200(benchmark_symbol="QQQ", ema_length=200):
+    """Return (is_below, latest_close, latest_ema) for benchmark_symbol (cached per run)."""
+    cache_key = (str(benchmark_symbol).upper(), int(ema_length))
+    if cache_key in _BENCHMARK_REGIME_CACHE:
+        return _BENCHMARK_REGIME_CACHE[cache_key]
+
+    bdf = download_history(cache_key[0], "1d", max(600, int(ema_length) * 4))
+    if bdf is None or bdf.empty or "Close" not in bdf.columns:
+        raise ValueError(f"Could not download benchmark {cache_key[0]} for EMA{ema_length} check")
+
+    closes = pd.to_numeric(bdf["Close"], errors="coerce").dropna()
+    if closes.empty:
+        raise ValueError(f"Benchmark {cache_key[0]} has no valid Close prices")
+    ema = closes.ewm(span=int(ema_length), adjust=False).mean()
+    last_close = float(closes.iloc[-1])
+    last_ema = float(ema.iloc[-1])
+    res = (last_close <= last_ema, last_close, last_ema)
+    _BENCHMARK_REGIME_CACHE[cache_key] = res
+    return res
+
+
 def run_symbol(symbol, params, universe_meta=None):
     interval = str(params.get("interval", "1d"))
     history_days = int(params.get("history_days", 900))
@@ -489,6 +513,28 @@ def run_symbol(symbol, params, universe_meta=None):
     strategy = build_strategy(params)
     results, trades = strategy.backtest(data.copy())
     events = collect_latest_events(symbol, params, results, trades, universe_meta=universe_meta)
+
+    # Optional QQQ <= EMA200 Bear-Hedge Gate (applies to NEW entry signals only; never blocks exits)
+    if events and bool(params.get("require_qqq_below_ema200", False)):
+        has_entry = any("entry_signal" in str(ev.get("key", "")) for ev in events)
+        if has_entry:
+            is_below, q_close, q_ema = check_benchmark_below_ema200("QQQ", 200)
+            if not is_below:
+                filtered = []
+                for ev in events:
+                    if "entry_signal" in str(ev.get("key", "")):
+                        print(
+                            f"[FILTER] Blocked entry for {symbol}: QQQ ({q_close:.2f}) > EMA200 ({q_ema:.2f})"
+                        )
+                        continue
+                    filtered.append(ev)
+                events = filtered
+            else:
+                for ev in events:
+                    if "entry_signal" in str(ev.get("key", "")):
+                        ev["body"] += (
+                            f"\nRegime Gate: QQQ ({q_close:.2f}) <= EMA200 ({q_ema:.2f}) [Bear Hedge Active]"
+                        )
 
     # Apply zero-lookahead chart quality & liquidity filter to NEW entry signals only
     # (never suppress breakeven_trigger or exit_signal for already-open positions)
